@@ -1,0 +1,53 @@
+name: Update Peru Macro Monitor
+
+on:
+  schedule:
+    # Se ejecuta el día 16 de cada mes a las 12:00 UTC (tras publicaciones del INEI/BCRP)
+    - cron: "0 12 16 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Fetch BCRP data
+        run: python src/01_fetch_bcrp.py
+
+      - name: Clean and transform series
+        run: python src/02_clean_transform.py
+
+      - name: Estimate models and run rolling validation
+        run: python src/03_model_nowcast.py
+
+      - name: Generate executive dashboard figures
+        run: python src/04_plot_dashboard.py
+
+      - name: Commit and push updated data and figures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/ output/
+          if git diff --cached --quiet; then
+            echo "Sin cambios en datos ni gráficos. No se crea commit."
+          else
+            git commit -m "chore: actualización mensual del monitor macro ($(date -u +'%Y-%m-%d'))"
+            git push
+          fi
